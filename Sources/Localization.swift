@@ -44,6 +44,7 @@ enum LocalizedTextKey: CaseIterable {
     case chromeLaunchFailed
     case browserLoginFailed
     case browserLoginTimedOut
+    case workspaceUnavailable
     case warmupButton
     case warmupTooltip
     case warmupWaiting
@@ -201,8 +202,9 @@ enum LocalizedText {
             case .addTooltip: return "Добавить аккаунт"
             case .refreshButton: return "Обновить"
             case .refreshTooltip: return "Обновить данные всех сохранённых аккаунтов"
+            case .workspaceUnavailable: return "Не удалось однозначно выбрать рабочую область. Обновите список и проверьте названия."
             case .warmupButton: return "Старт лимитов"
-            case .warmupTooltip: return "Один запрос на аккаунт • GPT 5.6 Luna low"
+            case .warmupTooltip: return "Один запрос на каждую сохранённую рабочую область • GPT 5.6 Luna low"
             case .warmupWaiting: return "В очереди"
             case .warmupRunning: return "Отправка…"
             case .warmupRefreshing: return "Обновление токена…"
@@ -342,8 +344,9 @@ enum LocalizedText {
             case .addTooltip: return "Add account"
             case .refreshButton: return "Refresh"
             case .refreshTooltip: return "Refresh usage for all saved accounts"
+            case .workspaceUnavailable: return "Could not uniquely select this workspace. Refresh the list and check the names."
             case .warmupButton: return "Start limits"
-            case .warmupTooltip: return "One request per account • GPT 5.6 Luna low"
+            case .warmupTooltip: return "One request per saved workspace • GPT 5.6 Luna low"
             case .warmupWaiting: return "Waiting"
             case .warmupRunning: return "Sending…"
             case .warmupRefreshing: return "Refreshing token…"
@@ -473,14 +476,14 @@ enum LocalizedText {
 
     static func accountUsageAccessibility(
         pair: AccountUsagePairText,
-        weeklyReset: String,
+        resetDetail: String,
         language: AppLanguage
     ) -> String {
         switch language {
         case .russian:
-            return "Остаток на 5 часов: \(pair.fiveHour). Недельный остаток: \(pair.weekly). \(weeklyReset)"
+            return "Остаток на 5 часов: \(pair.fiveHour). Недельный остаток: \(pair.weekly). \(resetDetail)"
         case .english:
-            return "Five-hour remaining: \(pair.fiveHour). Weekly remaining: \(pair.weekly). \(weeklyReset)"
+            return "Five-hour remaining: \(pair.fiveHour). Weekly remaining: \(pair.weekly). \(resetDetail)"
         }
     }
 

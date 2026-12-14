@@ -46,8 +46,15 @@ struct AccountRowView: View {
         )
     }
 
-    private var weeklyResetText: String {
-        WeeklyResetFormatter.text(from: account.weeklyUsage, language: language)
+    private var detailText: String {
+        if let warmupState { return warmupState.text(language: language) }
+        if account.fiveHourUsage == "Login expired" || account.weeklyUsage == "Login expired" {
+            return LocalizedText.value(.warmupLogin, language: language)
+        }
+        if account.fiveHourUsage == "Usage blocked" || account.weeklyUsage == "Usage blocked" {
+            return LocalizedText.value(.warmupAccess, language: language)
+        }
+        return AccountUsagePresentationPolicy.resetText(for: account, language: language)
     }
 
     var body: some View {
@@ -63,10 +70,10 @@ struct AccountRowView: View {
         .background(cardBackground)
         .contentShape(.rect(cornerRadius: 16))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(account.email)
+        .accessibilityLabel(account.isActive ? LocalizedText.activeAccount(account.displayName, language: language) : account.displayName)
         .accessibilityValue(LocalizedText.accountUsageAccessibility(
             pair: usagePair,
-            weeklyReset: weeklyResetText,
+            resetDetail: detailText,
             language: language
         ))
     }
@@ -113,12 +120,13 @@ struct AccountRowView: View {
         HStack(spacing: 12) {
             badge
             VStack(alignment: .leading, spacing: 4) {
-                Text(account.email)
+                Text(account.displayName)
                     .font(.system(size: 11.5, weight: .medium, design: .rounded))
                     .foregroundStyle(Color(nsColor: theme.primaryText))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .help(account.email)
+                    .minimumScaleFactor(0.9)
+                    .help(account.displayName)
                 Text(LocalizedText.value(.switchPrompt, language: language))
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .foregroundStyle(Color(nsColor: theme.primaryText))
@@ -164,15 +172,18 @@ struct AccountRowView: View {
 
     private var accountIdentity: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(account.email)
+            Text(account.displayName)
                 .font(.system(size: 11.5, weight: account.isActive ? .semibold : .medium, design: .rounded))
                 .foregroundStyle(Color(nsColor: theme.primaryText))
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .help(account.email)
-            Text(warmupState?.text(language: language) ?? weeklyResetText)
+                .minimumScaleFactor(0.86)
+                .help(account.displayName)
+            Text(detailText)
+                .monospacedDigit()
+                .minimumScaleFactor(0.9)
                 .font(.system(size: 10, weight: .medium, design: .rounded))
-                .foregroundStyle(Color(nsColor: warmupState?.isFailure == true ? .nativeRed : theme.tertiaryText))
+                .foregroundStyle(Color(nsColor: warmupState?.isFailure == true ? .nativeRed : theme.secondaryText))
                 .lineLimit(1)
         }
     }

@@ -303,10 +303,10 @@ final class AccountSwitcherPanelView: NSView {
     private let autoSwitchEnabled: Bool
     private let autoSwitchThreshold: Int
     private let autoSwitchMode: AutoSwitchMode
-    private let armedSwitchEmail: String?
+    private let armedSwitchID: String?
     private let quitConfirmationArmed: Bool
     private let protectFrontmostCodex: Bool
-    private let resetCreditsByEmail: [String: ResetCreditsSnapshot]
+    private let resetCreditsByID: [String: ResetCreditsSnapshot]
     private let healthStatuses: [HealthStatus]
     private let usageMode: UsageDisplayMode
     private let activeRefreshInterval: Int
@@ -357,10 +357,10 @@ final class AccountSwitcherPanelView: NSView {
         autoSwitchEnabled: Bool,
         autoSwitchThreshold: Int,
         autoSwitchMode: AutoSwitchMode,
-        armedSwitchEmail: String?,
+        armedSwitchID: String?,
         quitConfirmationArmed: Bool,
         protectFrontmostCodex: Bool,
-        resetCreditsByEmail: [String: ResetCreditsSnapshot],
+        resetCreditsByID: [String: ResetCreditsSnapshot],
         healthStatuses: [HealthStatus],
         usageMode: UsageDisplayMode,
         activeRefreshInterval: Int,
@@ -404,10 +404,10 @@ final class AccountSwitcherPanelView: NSView {
         self.autoSwitchEnabled = autoSwitchEnabled
         self.autoSwitchThreshold = autoSwitchThreshold
         self.autoSwitchMode = autoSwitchMode
-        self.armedSwitchEmail = armedSwitchEmail
+        self.armedSwitchID = armedSwitchID
         self.quitConfirmationArmed = quitConfirmationArmed
         self.protectFrontmostCodex = protectFrontmostCodex
-        self.resetCreditsByEmail = resetCreditsByEmail
+        self.resetCreditsByID = resetCreditsByID
         self.healthStatuses = healthStatuses
         self.usageMode = usageMode
         self.activeRefreshInterval = activeRefreshInterval
@@ -567,7 +567,7 @@ final class AccountSwitcherPanelView: NSView {
             rowHeight: Double(AccountPanelLayout.rowHeight),
             confirmationRowHeight: Double(AccountPanelLayout.confirmationRowHeight),
             rowGap: Double(AccountPanelLayout.rowGap),
-            showsConfirmation: armedSwitchEmail != nil
+            showsConfirmation: armedSwitchID != nil
         )) + AccountPanelLayout.accountListEdgeAllowance)
         let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: frame.width, height: viewportHeight))
         scrollView.borderType = .noBorder
@@ -582,7 +582,7 @@ final class AccountSwitcherPanelView: NSView {
         )
 
         let rowHeights = orderedAccounts.map { account in
-            armedSwitchEmail == account.email && !account.isActive
+            armedSwitchID == account.id && !account.isActive
                 ? AccountPanelLayout.confirmationRowHeight
                 : AccountPanelLayout.rowHeight
         }
@@ -598,28 +598,28 @@ final class AccountSwitcherPanelView: NSView {
         ),
             accounts: orderedAccounts,
             isInteractionEnabled: !isSwitching,
-            armedEmail: armedSwitchEmail,
+            armedEmail: armedSwitchID,
             deleteTitle: LocalizedText.value(.deleteAccountButton, language: language),
             rowSpacing: AccountPanelLayout.rowGap,
             rowHeightProvider: { [weak self] account in
-                self?.armedSwitchEmail == account.email && !account.isActive
+                self?.armedSwitchID == account.id && !account.isActive
                     ? AccountPanelLayout.confirmationRowHeight
                     : AccountPanelLayout.rowHeight
             },
             rowViewProvider: { [weak self] account, rowFrame in
                 guard let self else { return NSView(frame: rowFrame) }
-                let index = orderedAccounts.firstIndex(where: { $0.email == account.email }) ?? 0
+                let index = orderedAccounts.firstIndex(where: { $0.id == account.id }) ?? 0
                 return self.accountListRowContent(account, displayIndex: index + 1, frame: rowFrame)
             },
             onSelect: { [weak self] account in
-                self?.switchAccount(account.email)
+                self?.switchAccount(account.id)
             },
             onDelete: { [weak self] account in
-                self?.removeAccountRequested(account.email)
+                self?.removeAccountRequested(account.id)
             }
         )
         scrollView.documentView = table
-        if let armedRow = orderedAccounts.firstIndex(where: { $0.email == armedSwitchEmail }) {
+        if let armedRow = orderedAccounts.firstIndex(where: { $0.id == armedSwitchID }) {
             table.scrollRowToVisible(armedRow)
         }
         section.addSubview(scrollView)
@@ -680,7 +680,7 @@ final class AccountSwitcherPanelView: NSView {
         if columns == 1 {
             var y = areaY
             for account in orderedAccounts {
-                let creditCount = resetCreditsByEmail[account.email]?.availableCredits.count ?? 0
+                let creditCount = resetCreditsByID[account.id]?.availableCredits.count ?? 0
                 let cardHeight = min(188, 132 + CGFloat(max(0, creditCount - 1)) * 19)
                 addSubview(resetCreditAccountCard(account, frame: NSRect(x: outerInset, y: y, width: cardWidth, height: cardHeight)))
                 y += cardHeight + cardGap
@@ -727,7 +727,7 @@ final class AccountSwitcherPanelView: NSView {
     }
 
     private func resetCreditAccountCard(_ account: CodexAccount, frame: NSRect) -> NSView {
-        let snapshot = resetCreditsByEmail[account.email]
+        let snapshot = resetCreditsByID[account.id]
         let count = snapshot?.displayCount
         let countText: String
         if let count {
@@ -746,7 +746,9 @@ final class AccountSwitcherPanelView: NSView {
 
         let labelText = labelForAccount(account)
         card.addSubview(label(labelText, frame: NSRect(x: 14, y: 13, width: 42, height: 24), size: 18, weight: .semibold, color: color, alignment: .center))
-        card.addSubview(label(compactCardEmail(account.email), frame: NSRect(x: 58, y: 15, width: frame.width - 148, height: 18), size: 11.5, weight: .semibold, color: theme.primaryText))
+        let identity = label(account.displayName, frame: NSRect(x: 58, y: 15, width: frame.width - 148, height: 18), size: 11.5, weight: .semibold, color: theme.primaryText)
+        identity.toolTip = account.displayName
+        card.addSubview(identity)
 
         let badge = ResetTimeBadgeView(frame: NSRect(x: frame.width - 86, y: 13, width: 72, height: 22), text: countText, color: color, isActive: account.isActive)
         card.addSubview(badge)
@@ -836,7 +838,7 @@ final class AccountSwitcherPanelView: NSView {
         }
 
         let redeem = SettingsActionButton(frame: NSRect(x: buttonX, y: buttonY, width: buttonWidth, height: buttonHeight), title: LocalizedText.value(.useResetButton, language: language), color: urgencyColor.withAlphaComponent(theme.isDark ? 0.42 : 0.22), textColor: urgencyColor)
-        redeem.identifier = NSUserInterfaceItemIdentifier(resetCreditActionPayload(email: account.email, creditID: credit.id))
+        redeem.identifier = NSUserInterfaceItemIdentifier(resetCreditActionPayload(id: account.id, creditID: credit.id))
         redeem.target = self
         redeem.action = #selector(resetCreditRedeemPressed(_:))
         redeem.toolTip = LocalizedText.value(.redeemResetTooltip, language: language)
@@ -940,11 +942,11 @@ final class AccountSwitcherPanelView: NSView {
         let row = FlippedContainerView(frame: frame)
         let accent = account.isActive ? NSColor.systemGreen : theme.inactiveAccent
         row.addSubview(label(labelForAccount(account), frame: NSRect(x: 0, y: 0, width: 42, height: 24), size: 14, weight: .semibold, color: accent, alignment: .center))
-        row.addSubview(label(compactSettingsEmail(account.email), frame: NSRect(x: 48, y: 2, width: 126, height: 20), size: 11.5, weight: .medium, color: theme.primaryText))
+        row.addSubview(label(compactSettingsEmail(account.displayName), frame: NSRect(x: 48, y: 2, width: 126, height: 20), size: 11.5, weight: .medium, color: theme.primaryText))
 
         let switchTitle = account.isActive ? LocalizedText.value(.activeButton, language: language) : LocalizedText.value(.switchButtonShort, language: language)
         let switchButton = SettingsActionButton(frame: NSRect(x: frame.width - 150, y: 1, width: 58, height: 22), title: switchTitle, color: account.isActive ? NSColor.systemGreen : theme.inactiveButtonFill, textColor: account.isActive ? .white : theme.primaryText)
-        switchButton.identifier = NSUserInterfaceItemIdentifier("switch|\(account.email)")
+        switchButton.identifier = NSUserInterfaceItemIdentifier("switch|\(account.id)")
         switchButton.target = self
         switchButton.action = #selector(accountSettingsActionPressed(_:))
         switchButton.isEnabled = !account.isActive && !isSwitching
@@ -957,10 +959,10 @@ final class AccountSwitcherPanelView: NSView {
         row.addSubview(labelButton)
 
         let removeButton = SettingsActionButton(frame: NSRect(x: frame.width - 38, y: 1, width: 38, height: 22), title: LocalizedText.value(.deleteButtonShort, language: language), color: theme.bottomBarFill, textColor: NSColor.systemRed)
-        removeButton.identifier = NSUserInterfaceItemIdentifier("remove|\(account.email)")
+        removeButton.identifier = NSUserInterfaceItemIdentifier("remove|\(account.id)")
         removeButton.target = self
         removeButton.action = #selector(accountSettingsActionPressed(_:))
-        removeButton.isEnabled = !isSwitching
+        removeButton.isEnabled = !account.isActive && !isSwitching
         row.addSubview(removeButton)
         return row
     }
@@ -1049,22 +1051,24 @@ final class AccountSwitcherPanelView: NSView {
     }
 
     private func accountListRowContent(_ account: CodexAccount, displayIndex: Int, frame: NSRect) -> NSView {
-        let isArmed = armedSwitchEmail == account.email && !account.isActive
+        let isArmed = armedSwitchID == account.id && !account.isActive
         let content = AccountRowView(
             account: account,
             displayIndex: displayIndex,
             isArmed: isArmed,
             language: language,
             theme: theme,
-            warmupState: warmupStates[account.email],
+            warmupState: warmupStates[account.id],
             onCancel: { [weak self] in self?.cancelSwitchConfirmation() },
-            onSwitch: { [weak self] in self?.switchAccount(account.email) }
+            onSwitch: { [weak self] in self?.switchAccount(account.id) }
         )
-        return AccountRowHostingView(
+        let host = AccountRowHostingView(
             frame: frame,
             rootView: content,
             passesGesturesToTable: !isArmed
         )
+        host.toolTip = account.displayName
+        return host
     }
 
     private func weeklyResetText(from usage: String) -> String {
@@ -1208,12 +1212,6 @@ final class AccountSwitcherPanelView: NSView {
             return nil
         }
         return String(usage[usage.index(after: open)..<close])
-    }
-
-    private func compactCardEmail(_ email: String) -> String {
-        let maximumLength = 20
-        guard email.count > maximumLength else { return email }
-        return String(email.prefix(maximumLength - 3)) + "..."
     }
 
     private func compactSettingsEmail(_ email: String) -> String {
@@ -1462,18 +1460,18 @@ final class AccountSwitcherPanelView: NSView {
     }
 
     private func resetCreditsSummaryState() -> (knownTotal: Int, knownAccounts: Int, hasError: Bool) {
-        let snapshots = accounts.compactMap { resetCreditsByEmail[$0.email] }
+        let snapshots = accounts.compactMap { resetCreditsByID[$0.id] }
         let knownCounts = snapshots.compactMap { $0.displayCount }
         let total = knownCounts.reduce(0, +)
         let hasError = snapshots.contains { $0.lastError != nil }
         return (total, knownCounts.count, hasError)
     }
 
-    private func resetCreditActionPayload(email: String, creditID: String) -> String {
-        "redeemReset|\(email)\u{1F}\(creditID)"
+    private func resetCreditActionPayload(id: String, creditID: String) -> String {
+        "redeemReset|\(id)\u{1F}\(creditID)"
     }
 
-    private func resetCreditActionParts(from rawValue: String) -> (email: String, creditID: String)? {
+    private func resetCreditActionParts(from rawValue: String) -> (id: String, creditID: String)? {
         guard rawValue.hasPrefix("redeemReset|") else { return nil }
         let payload = String(rawValue.dropFirst("redeemReset|".count))
         let parts = payload.split(separator: "\u{1F}", maxSplits: 1).map(String.init)
@@ -1557,7 +1555,7 @@ final class AccountSwitcherPanelView: NSView {
         else {
             return
         }
-        redeemResetCredit(action.email, action.creditID)
+        redeemResetCredit(action.id, action.creditID)
     }
 
     @objc private func settingsPressed(_ sender: NSButton) {
@@ -1592,7 +1590,7 @@ final class AccountSwitcherPanelView: NSView {
         case "label":
             editAccountLabel(parts[1])
         case "remove":
-            performSettingsAction(.removeAccount)
+            removeAccountRequested(parts[1])
         default:
             break
         }
@@ -1638,7 +1636,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     private let loginExpiredCooldownDefaultsKey = "loginExpiredNotificationCooldowns"
     private let loginExpiredNotificationCooldown: TimeInterval = 6 * 60 * 60
     private let refreshInFlightLock = NSLock()
-    private var refreshInFlightEmails: Set<String> = []
+    private var refreshInFlightIDs: Set<String> = []
     private var refreshTimer: Timer?
     private var poolSamplingTimer: Timer?
     private var lastPoolSampleAt: Date?
@@ -1663,8 +1661,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     private var warmupStatusClearTask: Task<Void, Never>?
     private var isRedeemingReset = false
     private var resetStatusText: String?
-    private var directUsageSnapshotsByEmail: [String: DirectUsageSnapshot] = [:]
-    private var armedSwitchEmail: String?
+    private var directUsageSnapshotsByID: [String: DirectUsageSnapshot] = [:]
+    private var armedSwitchID: String?
     private var armedSwitchClearWorkItem: DispatchWorkItem?
     private var quitConfirmationArmed = false
     private var quitConfirmationClearWorkItem: DispatchWorkItem?
@@ -1688,7 +1686,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     private var updateHealthTitle = "Check"
     private var updateHealthColor = NSColor.systemOrange
     private var latestReleaseURL: URL?
-    private var resetCreditsByEmail: [String: ResetCreditsSnapshot] = [:]
+    private var resetCreditsByID: [String: ResetCreditsSnapshot] = [:]
     private var remindersEnabled: Bool {
         get {
             if UserDefaults.standard.object(forKey: remindersEnabledDefaultsKey) == nil {
@@ -2038,7 +2036,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         guard !isSwitching, !isRedeemingReset else { return }
         if demoMode {
             accounts = demoAccounts()
-            resetCreditsByEmail = demoResetCreditsByEmail(for: accounts)
+            resetCreditsByID = demoResetCreditsByID(for: accounts)
             lastError = nil
             lastUpdatedAt = Date()
             rebuildMenu()
@@ -2084,7 +2082,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
                 result = self.runCodexAuth(["list", "--skip-api"])
                 usedSkipAPI = result.status == 0
             }
-            let parsed = result.status == 0 ? self.parseAccounts(result.output, usageIsLive: !usedSkipAPI) : []
+            let parsed = result.status == 0 ? (SavedAccountRegistry.load()?.parseAccounts(result.output, usageIsLive: !usedSkipAPI) ?? []) : []
             let completedResult = result
             Task {
                 async let resetTask = self.fetchResetCreditsForRefresh(
@@ -2112,11 +2110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
                     newError = completedResult.output.trimmingCharacters(in: .whitespacesAndNewlines)
                 }
                 if completedResult.status == 0 {
-                    let validEmails = Set(newAccounts.map(\.email))
-                    self.directUsageSnapshotsByEmail = LastKnownGoodSnapshotPolicy.merged(
-                        current: self.directUsageSnapshotsByEmail,
+                    let validIDs = Set(newAccounts.map(\.id))
+                    self.directUsageSnapshotsByID = LastKnownGoodSnapshotPolicy.merged(
+                        current: self.directUsageSnapshotsByID,
                         successful: directUsageResults,
-                        validKeys: validEmails
+                        validKeys: validIDs
                     )
                     if shouldRefreshDirectUsage {
                         self.lastDirectUsageRefreshAt = Date()
@@ -2125,17 +2123,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
                 // Fresh wham/usage data counts as a pool sample too — the panel
                 // is open right now, so capture the moment.
                 if completedResult.status == 0, !directUsageResults.isEmpty {
-                    self.samplePoolHistory(from: directUsageResults)
+                    self.samplePoolHistory(from: directUsageResults, accounts: newAccounts)
                 }
                 newAccounts = self.applyingDirectUsageSnapshots(to: newAccounts)
 
-                let previousResetCredits = self.resetCreditsByEmail
+                let previousResetCredits = self.resetCreditsByID
                 if completedResult.status == 0 && shouldRefreshResets {
-                    self.resetCreditsByEmail = resetResults
+                    self.resetCreditsByID = resetResults
                     self.lastResetCreditsRefreshAt = Date()
                 }
 
-                let stateChanged = newAccounts != self.accounts || newError != self.lastError || self.resetCreditsByEmail != previousResetCredits
+                let stateChanged = newAccounts != self.accounts || newError != self.lastError || self.resetCreditsByID != previousResetCredits
                 if completedResult.status == 0 {
                     self.lastUpdatedAt = Date()
                 }
@@ -2162,8 +2160,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     /// Accounts that failed to fetch are left out; the sample keeps `n` equal
     /// to the accounts that actually responded, so the pool average stays
     /// normalized when the pool composition changes.
-    private func samplePoolHistory(from snapshots: [String: DirectUsageSnapshot], now: Date = Date()) {
-        guard let sample = PoolHistorySample.makeLive(snapshots: snapshots, now: now) else { return }
+    private func samplePoolHistory(from snapshots: [String: DirectUsageSnapshot], accounts: [CodexAccount], now: Date = Date()) {
+        guard let sample = PoolHistorySample.makeLive(snapshots: snapshots, accounts: accounts, now: now) else { return }
         let url = PoolHistoryStore.fileURL()
         let history = PoolHistoryStore.load(from: url)
         let average = PoolHistoryStore.poolAverage(n: sample.n, poolTotal: sample.poolTotal)
@@ -2198,7 +2196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
             let snapshots = await self.fetchDirectUsageForRefresh(accounts: poolAccounts, shouldRefresh: true)
             guard !snapshots.isEmpty else { return }
             await MainActor.run {
-                self.samplePoolHistory(from: snapshots)
+                self.samplePoolHistory(from: snapshots, accounts: poolAccounts)
             }
         }
     }
@@ -2209,7 +2207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         var history = PoolHistoryStore.load()
         if let liveSample = PoolHistorySample.makeCurrent(
             accounts: accounts,
-            snapshots: directUsageSnapshotsByEmail,
+            snapshots: directUsageSnapshotsByID,
             now: now
         ) {
             history.append(liveSample)
@@ -2237,7 +2235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
             if !isSwitching {
                 updateStatusTitle()
             }
-            menu.addItem(headerItem("Active: \(compactEmail(active.email)) (\(displayPlan(active.plan)))"))
+            menu.addItem(headerItem("Active: \(compactEmail(active.displayName)) (\(displayPlan(active.plan)))"))
         } else {
             if !isSwitching {
                 clearStatusTitle()
@@ -2257,7 +2255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
             for account in toolbarAccounts() {
                 let item = NSMenuItem(title: "", action: #selector(switchAccount(_:)), keyEquivalent: "")
                 item.target = self
-                item.representedObject = account.email
+                item.representedObject = account.id
                 item.attributedTitle = accountAttributedTitle(for: account)
                 item.state = account.isActive ? .on : .off
                 item.toolTip = accountUsageTooltip(for: account)
@@ -2508,10 +2506,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
             autoSwitchEnabled: autoSwitchEnabled,
             autoSwitchThreshold: autoSwitchThreshold,
             autoSwitchMode: autoSwitchMode,
-            armedSwitchEmail: armedSwitchEmail,
+            armedSwitchID: armedSwitchID,
             quitConfirmationArmed: quitConfirmationArmed,
             protectFrontmostCodex: protectFrontmostCodex,
-            resetCreditsByEmail: resetCreditsByEmail,
+            resetCreditsByID: resetCreditsByID,
             healthStatuses: healthStatusRows(),
             usageMode: usageMode,
             activeRefreshInterval: activeRefreshInterval,
@@ -2522,11 +2520,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
             compactEmail: { [weak self] email in
                 self?.compactEmail(email) ?? email
             },
-            switchAccount: { [weak self] email in
-                self?.handlePanelSwitchRequest(email)
+            switchAccount: { [weak self] id in
+                self?.handlePanelSwitchRequest(id)
             },
-            removeAccountRequested: { [weak self] email in
-                self?.removeAccountFromRowAction(email: email)
+            removeAccountRequested: { [weak self] id in
+                self?.removeAccountFromRowAction(id: id)
             },
             cancelSwitchConfirmation: { [weak self] in
                 self?.clearArmedSwitch()
@@ -2542,14 +2540,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
             checkUpdates: { [weak self] in
                 self?.checkForUpdates(showResult: true)
             },
-            editAccountLabel: { [weak self] email in
-                self?.showAccountDisplayLabelsDialogForAccount(email)
+            editAccountLabel: { [weak self] id in
+                self?.showAccountDisplayLabelsDialogForAccount(id)
             },
             showResetCredits: { [weak self] in
                 self?.showResetCreditsPanel()
             },
-            redeemResetCredit: { [weak self] email, creditID in
-                self?.redeemResetCreditFromPanel(email: email, creditID: creditID)
+            redeemResetCredit: { [weak self] id, creditID in
+                self?.redeemResetCreditFromPanel(id: id, creditID: creditID)
             },
             performSettingsAction: { [weak self] action in
                 self?.handleSettingsPanelAction(action)
@@ -2586,45 +2584,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         }
     }
 
-    private func handlePanelSwitchRequest(_ email: String) {
-        let target = accounts.first { $0.email == email || $0.selector == email }
+    private func handlePanelSwitchRequest(_ id: String) {
+        guard let target = accounts.first(where: { $0.id == id }) else { return }
         let decision = InlineSwitchConfirmationPolicy.decision(
-            armedEmail: armedSwitchEmail,
-            requestedEmail: email,
-            isActive: target?.isActive ?? false,
+            armedEmail: armedSwitchID,
+            requestedEmail: id,
+            isActive: target.isActive,
             isSwitching: isSwitching
         )
         switch decision {
         case .ignore:
             return
         case .arm:
-            armSwitchConfirmation(for: email)
+            armSwitchConfirmation(for: id)
         case .confirm:
             clearArmedSwitch()
             closeAccountPanel()
-            switchTo(query: email)
+            switchTo(id: id)
         }
     }
 
-    private func removeAccountFromRowAction(email: String) {
-        guard let account = accounts.first(where: { $0.email == email }),
-              let arguments = AccountRemovalPolicy.arguments(
-                email: account.email,
-                isActive: account.isActive
-              ) else {
-            return
-        }
-        runAccountMaintenance(title: "Removing account", args: arguments)
+    private func removeAccountFromRowAction(id: String) {
+        guard let account = accounts.first(where: { $0.id == id }),
+              AccountRemovalPolicy.arguments(email: account.email, isActive: account.isActive) != nil else { return }
+        runAccountMaintenance(title: "Removing account", args: ["remove"], removalID: id)
     }
 
-    private func armSwitchConfirmation(for email: String) {
+    private func armSwitchConfirmation(for id: String) {
         armedSwitchClearWorkItem?.cancel()
-        armedSwitchEmail = email
+        armedSwitchID = id
         refreshAccountPanelContentIfVisible()
 
         let workItem = DispatchWorkItem { [weak self] in
-            guard let self, self.armedSwitchEmail == email else { return }
-            self.armedSwitchEmail = nil
+            guard let self, self.armedSwitchID == id else { return }
+            self.armedSwitchID = nil
             if self.accountPanel?.isVisible == true {
                 self.refreshAccountPanelContentIfVisible()
             }
@@ -2636,7 +2629,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     private func clearArmedSwitch() {
         armedSwitchClearWorkItem?.cancel()
         armedSwitchClearWorkItem = nil
-        armedSwitchEmail = nil
+        armedSwitchID = nil
     }
 
     private func handleQuitRequest() {
@@ -2795,14 +2788,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         isWarmingUp = true
         warmupStatusClearTask?.cancel()
         warmupStatusClearTask = nil
-        warmupStates = Dictionary(currentAccounts.map { ($0.email, .waiting) }, uniquingKeysWith: { first, _ in first })
+        warmupStates = Dictionary(currentAccounts.map { ($0.id, .waiting) }, uniquingKeysWith: { first, _ in first })
         refreshAccountPanelContentIfVisible()
-        Task {
+        Task { [self] in
             for start in stride(from: 0, to: currentAccounts.count, by: 4) {
                 let batch = Array(currentAccounts[start..<min(start + 4, currentAccounts.count)])
                 await withTaskGroup(of: Void.self) { group in
                     for account in batch {
-                        group.addTask { await self.warmupAccount(email: account.email) }
+                        group.addTask { await self.warmupAccount(id: account.id) }
                     }
                 }
             }
@@ -2824,25 +2817,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         }
     }
 
-    private func warmupAccount(email: String) async {
-        warmupStates[email] = .running
+    private func warmupAccount(id: String) async {
+        warmupStates[id] = .running
         refreshAccountPanelContentIfVisible()
-        guard case .success(let saved) = savedAuth(forEmail: email) else {
-            warmupStates[email] = .failed
+        guard case .success(let saved) = SavedAccountRegistry.savedAuth(for: id) else {
+            warmupStates[id] = .failed
             refreshAccountPanelContentIfVisible()
             return
         }
         if CodexTokenRefresher.shouldRefresh(lastRefresh: saved.lastRefresh) {
-            warmupStates[email] = .refreshing
+            warmupStates[id] = .refreshing
             refreshAccountPanelContentIfVisible()
         }
         var auth = await maybeRefreshAuth(saved)
-        warmupStates[email] = .running
+        warmupStates[id] = .running
         refreshAccountPanelContentIfVisible()
         var payload = await CodexLimitWarmupClient.run(using: auth)
         // Retry only a definite auth rejection, using the exact saved account.
         if payload?.statusCode == 401, let token = auth.refreshToken {
-            warmupStates[email] = .refreshing
+            warmupStates[id] = .refreshing
             refreshAccountPanelContentIfVisible()
             let refreshed = await performTokenRefresh(auth: auth, refreshToken: token)
             if refreshed.accessToken != auth.accessToken {
@@ -2850,7 +2843,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
                 payload = await CodexLimitWarmupClient.run(using: auth)
             }
         }
-        warmupStates[email] = CodexLimitWarmupClient.resultState(payload)
+        warmupStates[id] = CodexLimitWarmupClient.resultState(payload)
         refreshAccountPanelContentIfVisible()
     }
 
@@ -2882,16 +2875,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
             await MainActor.run {
                 self.isRefreshingResetCredits = false
                 self.lastResetCreditsRefreshAt = Date()
-                self.resetCreditsByEmail = refreshed
+                self.resetCreditsByID = refreshed
                 self.rebuildMenu()
             }
         }
     }
 
-    private func redeemResetCreditFromPanel(email: String, creditID: String) {
+    private func redeemResetCreditFromPanel(id: String, creditID: String) {
         guard
-            let account = accounts.first(where: { $0.email == email }),
-            let credit = resetCreditsByEmail[email]?.credits.first(where: { $0.id == creditID })
+            let account = accounts.first(where: { $0.id == id }),
+            let credit = resetCreditsByID[id]?.credits.first(where: { $0.id == creditID })
         else {
             showAlert(title: "Reset unavailable", message: "The selected reset credit could not be found. Refresh the switcher and try again.")
             return
@@ -2923,7 +2916,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
                 menu.addItem(.separator())
             }
 
-            let snapshot = resetCreditsByEmail[account.email]
+            let snapshot = resetCreditsByID[account.id]
             let count = snapshot?.displayCount
             let accountHeader = NSMenuItem(title: resetAccountHeaderTitle(account, count: count), action: nil, keyEquivalent: "")
             accountHeader.isEnabled = false
@@ -2965,7 +2958,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
                     let title = resetCreditMenuTitle(credit, index: index + 1)
                     let item = NSMenuItem(title: title, action: #selector(redeemResetCreditMenuItem(_:)), keyEquivalent: "")
                     item.target = self
-                    item.representedObject = resetCreditActionPayload(email: account.email, creditID: credit.id)
+                    item.representedObject = resetCreditActionPayload(id: account.id, creditID: credit.id)
                     item.toolTip = LocalizedText.value(.redeemResetTooltip, language: language)
                     menu.addItem(item)
                 }
@@ -2980,7 +2973,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     }
 
     private func resetCreditsMenuHeader() -> String {
-        let counts = toolbarAccounts().compactMap { resetCreditsByEmail[$0.email]?.displayCount }
+        let counts = toolbarAccounts().compactMap { resetCreditsByID[$0.id]?.displayCount }
         guard !counts.isEmpty else {
             return "Codex reset credits"
         }
@@ -2996,7 +2989,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         } else {
             countText = "checking"
         }
-        return "\(label)  \(compactEmail(account.email))  -  \(countText)"
+        return "\(label)  \(compactEmail(account.displayName))  -  \(countText)"
     }
 
     private func resetCreditMenuTitle(_ credit: ResetCredit, index: Int) -> String {
@@ -3006,7 +2999,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     }
 
     private func resetCreditsUpdatedText() -> String {
-        let updates = toolbarAccounts().compactMap { resetCreditsByEmail[$0.email]?.lastUpdatedText }
+        let updates = toolbarAccounts().compactMap { resetCreditsByID[$0.id]?.lastUpdatedText }
         let unique = Array(Set(updates))
         if unique.count == 1, let first = unique.first {
             return "Updated \(first)"
@@ -3017,11 +3010,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         return "Updated per account"
     }
 
-    private func resetCreditActionPayload(email: String, creditID: String) -> String {
-        "\(email)\u{1F}\(creditID)"
+    private func resetCreditActionPayload(id: String, creditID: String) -> String {
+        "\(id)\u{1F}\(creditID)"
     }
 
-    private func resetCreditActionParts(from payload: String) -> (email: String, creditID: String)? {
+    private func resetCreditActionParts(from payload: String) -> (id: String, creditID: String)? {
         let parts = payload.split(separator: "\u{1F}", maxSplits: 1).map(String.init)
         guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
         return (parts[0], parts[1])
@@ -3031,8 +3024,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         guard
             let payload = sender.representedObject as? String,
             let action = resetCreditActionParts(from: payload),
-            let account = accounts.first(where: { $0.email == action.email }),
-            let credit = resetCreditsByEmail[action.email]?.credits.first(where: { $0.id == action.creditID })
+            let account = accounts.first(where: { $0.id == action.id }),
+            let credit = resetCreditsByID[action.id]?.credits.first(where: { $0.id == action.creditID })
         else {
             showAlert(title: "Reset unavailable", message: "The selected reset credit could not be found. Refresh the switcher and try again.")
             return
@@ -3049,7 +3042,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         let expires = credit.expiresAt.map { DateFormatter.resetCreditDisplay.string(from: $0) } ?? "unknown expiry"
         let alert = NSAlert()
         alert.messageText = "Redeem reset for \(toolbarLabel(for: account))?"
-        alert.informativeText = "This will spend one Codex reset credit for \(compactEmail(account.email)) and refresh the account's rate-limit window.\n\nExpires: \(expires)"
+        alert.informativeText = "This will spend one Codex reset credit for \(account.displayName) and refresh the account's rate-limit window.\n\nExpires: \(expires)"
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Redeem Reset")
         alert.addButton(withTitle: "Cancel")
@@ -3068,14 +3061,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
 
     private func redeemResetCredit(account: CodexAccount, credit: ResetCredit) {
         guard !isRedeemingReset else { return }
-        guard case .success(let auth) = savedAuth(forEmail: account.email) else {
+        guard case .success(let auth) = SavedAccountRegistry.savedAuth(for: account.id) else {
             showAlert(title: "Reset failed", message: "The saved ChatGPT session for this account could not be read.")
             return
         }
 
         closeAccountPanel()
         let label = toolbarLabel(for: account)
-        let creditBefore = resetCreditsByEmail[account.email]?.displayCount
+        let creditBefore = resetCreditsByID[account.id]?.displayCount
         isRedeemingReset = true
         beginStatusAnimation(title: "Resetting")
 
@@ -3113,11 +3106,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
 
                 await MainActor.run {
                     if let resetSnapshot = verification.resetSnapshot {
-                        self.resetCreditsByEmail[account.email] = resetSnapshot
+                        self.resetCreditsByID[account.id] = resetSnapshot
                         self.lastResetCreditsRefreshAt = Date()
                     }
                     if let usageSnapshot = verification.usageSnapshot {
-                        self.applyDirectUsage(usageSnapshot, toEmail: account.email)
+                        self.applyDirectUsage(usageSnapshot, to: account.id)
                     }
                     self.lastUpdatedAt = Date()
                     self.lastError = nil
@@ -3246,40 +3239,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         )
     }
 
-    private func applyDirectUsage(_ usage: DirectUsageSnapshot, toEmail email: String) {
-        directUsageSnapshotsByEmail[email] = usage
-        accounts = accounts.map { account in
-            guard account.email == email else { return account }
-            return CodexAccount(
-                selector: account.selector,
-                email: account.email,
-                plan: account.plan,
-                fiveHourUsage: usage.hasFiveHourWindow ? directUsageText(usage.fiveHour, weekly: false) : "--",
-                weeklyUsage: directUsageText(usage.weekly, weekly: true),
-                fiveHourUsedPercent: usage.hasFiveHourWindow ? usage.fiveHour.remainingPercent : nil,
-                weeklyUsedPercent: usage.weekly.remainingPercent,
-                lastActivity: account.lastActivity,
-                isActive: account.isActive,
-                hasFiveHourWindow: usage.hasFiveHourWindow
-            )
-        }
+    private func applyDirectUsage(_ usage: DirectUsageSnapshot, to id: String) {
+        directUsageSnapshotsByID[id] = usage
+        accounts = applyingDirectUsageSnapshots(to: accounts)
     }
 
     private func applyingDirectUsageSnapshots(to source: [CodexAccount]) -> [CodexAccount] {
-        return source.map { account in
-            guard let snapshot = directUsageSnapshotsByEmail[account.email] else { return account }
-            return CodexAccount(
-                selector: account.selector,
-                email: account.email,
-                plan: account.plan,
-                fiveHourUsage: snapshot.hasFiveHourWindow ? directUsageText(snapshot.fiveHour, weekly: false) : "--",
-                weeklyUsage: directUsageText(snapshot.weekly, weekly: true),
-                fiveHourUsedPercent: snapshot.hasFiveHourWindow ? snapshot.fiveHour.remainingPercent : nil,
-                weeklyUsedPercent: snapshot.weekly.remainingPercent,
-                lastActivity: account.lastActivity,
-                isActive: account.isActive,
-                hasFiveHourWindow: snapshot.hasFiveHourWindow
-            )
+        source.map { account in
+            guard let snapshot = directUsageSnapshotsByID[account.id] else { return account }
+            var updated = account
+            updated.hasFiveHourWindow = snapshot.hasFiveHourWindow
+            updated.fiveHourUsage = snapshot.hasFiveHourWindow ? directUsageText(snapshot.fiveHour, weekly: false) : "--"
+            updated.fiveHourUsedPercent = snapshot.hasFiveHourWindow ? snapshot.fiveHour.remainingPercent : nil
+            updated.weeklyUsage = directUsageText(snapshot.weekly, weekly: true)
+            updated.weeklyUsedPercent = snapshot.weekly.remainingPercent
+            return updated
         }
     }
 
@@ -3385,11 +3359,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
 
             await MainActor.run {
                 if let resetSnapshot {
-                    self.resetCreditsByEmail[auth.email] = resetSnapshot
+                    self.resetCreditsByID[auth.id] = resetSnapshot
                     self.lastResetCreditsRefreshAt = Date()
                 }
                 if let usageSnapshot {
-                    self.applyDirectUsage(usageSnapshot, toEmail: auth.email)
+                    self.applyDirectUsage(usageSnapshot, to: auth.id)
                     self.lastUpdatedAt = Date()
                 }
                 self.rebuildMenu()
@@ -3422,8 +3396,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
             try? await Task.sleep(nanoseconds: 45_000_000_000)
             let refreshed = await self.fetchResetCredits(for: accountSnapshot)
             await MainActor.run {
-                for (email, snapshot) in refreshed where snapshot.lastError == nil {
-                    self.resetCreditsByEmail[email] = snapshot
+                for (id, snapshot) in refreshed where snapshot.lastError == nil {
+                    self.resetCreditsByID[id] = snapshot
                 }
                 self.lastResetCreditsRefreshAt = Date()
                 self.rebuildMenu()
@@ -3478,7 +3452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
             return "reset|\(resetStatusText)"
         }
         return toolbarStatusAccounts().first.map { account in
-            "\(account.email)|\(account.toolbarRemainingPercent ?? -1)|\(account.isActive ? "active" : "inactive")|\(accountNeedsLogin(account) ? "login" : "ok")"
+            "\(account.id)|\(account.toolbarRemainingPercent ?? -1)|\(account.isActive ? "active" : "inactive")|\(accountNeedsLogin(account) ? "login" : "ok")"
         } ?? "empty"
     }
 
@@ -3550,7 +3524,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     }
 
     private func toolbarLabel(for account: CodexAccount) -> String {
-        if let custom = customLabel(forEmail: account.email), !custom.isEmpty {
+        if let custom = customLabel(for: account), !custom.isEmpty {
             return limitedLabel(custom).uppercased()
         }
         return defaultLabel(forEmail: account.email)
@@ -3607,17 +3581,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         return item
     }
 
-    private func accountPopup(width: CGFloat) -> NSPopUpButton {
+    private func accountPopup(width: CGFloat, includeActive: Bool = true) -> NSPopUpButton {
         let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: width, height: 26), pullsDown: false)
-        for account in toolbarAccounts() {
-            addPopupItem(
-                to: popup,
-                title: "\(toolbarLabel(for: account))  \(compactEmail(account.email))",
-                representedObject: account.email
-            )
+        for account in toolbarAccounts() where includeActive || !account.isActive {
+            let item = NSMenuItem(title: "\(toolbarLabel(for: account))  \(account.displayName)", action: nil, keyEquivalent: "")
+            item.representedObject = account.id
+            popup.menu?.addItem(item)
         }
-        if let active = accounts.first(where: { $0.isActive }) {
-            popup.selectItem(withTitle: "\(toolbarLabel(for: active))  \(compactEmail(active.email))")
+        if includeActive, let active = accounts.first(where: { $0.isActive }) {
+            selectPopupItem(popup, representedObject: active.id)
         }
         return popup
     }
@@ -3643,7 +3615,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         }
     }
 
-    private func selectedAccountEmail(from popup: NSPopUpButton) -> String? {
+    private func selectedAccountID(from popup: NSPopUpButton) -> String? {
         popup.selectedItem?.representedObject as? String
     }
 
@@ -3685,7 +3657,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         let fiveHourReset = resetTimeText(from: account.fiveHourUsage)
         let weeklyPercent = remainingPercentText(fromUsed: account.weeklyUsedPercent)
         return attributedColumns(
-            "\(label)\t\(compactEmail(account.email))\t\(fiveHourPercent)\t\(fiveHourReset)\t\(weeklyPercent)",
+            "\(label)\t\(compactEmail(account.displayName))\t\(fiveHourPercent)\t\(fiveHourReset)\t\(weeklyPercent)",
             tabs: [18, 178, 226, 308],
             font: NSFont.menuFont(ofSize: 0),
             color: accountNeedsLogin(account) ? .systemRed : .labelColor
@@ -3697,7 +3669,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     }
 
     private func accountUsageTooltip(for account: CodexAccount) -> String {
-        var parts = ["Plan \(account.plan)", "5h \(account.fiveHourUsage)", "weekly \(account.weeklyUsage)"]
+        var parts = [account.displayName, "Plan \(account.plan)", "5h \(account.fiveHourUsage)", "weekly \(account.weeklyUsage)"]
         if usageRefreshPending(account) {
             parts.append("showing saved usage; live refresh pending")
         }
@@ -3705,7 +3677,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     }
 
     private func usageRefreshPending(_ account: CodexAccount) -> Bool {
-        directUsageSnapshotsByEmail[account.email] == nil
+        directUsageSnapshotsByID[account.id] == nil
     }
 
     private func attributedColumns(_ text: String, tabs: [CGFloat], font: NSFont, color: NSColor) -> NSAttributedString {
@@ -3928,16 +3900,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         showAccountDisplayLabelsDialogForAccount(nil)
     }
 
-    private func showAccountDisplayLabelsDialogForAccount(_ preferredEmail: String?) {
+    private func showAccountDisplayLabelsDialogForAccount(_ preferredID: String?) {
         guard !accounts.isEmpty else { return }
         let popup = accountPopup(width: 300)
-        if let preferredEmail,
-           let preferredAccount = accounts.first(where: { $0.email.caseInsensitiveCompare(preferredEmail) == .orderedSame }) {
-            popup.selectItem(withTitle: "\(toolbarLabel(for: preferredAccount))  \(compactEmail(preferredAccount.email))")
-        }
+        if let preferredID { selectPopupItem(popup, representedObject: preferredID) }
         accountLabelDialogPopup = popup
-        let selectedEmail = selectedAccountEmail(from: popup)
-        let selectedAccount = selectedEmail.flatMap { email in accounts.first(where: { $0.email == email }) }
+        let selectedID = selectedAccountID(from: popup)
+        let selectedAccount = selectedID.flatMap { id in accounts.first(where: { $0.id == id }) }
         popup.target = self
         popup.action = #selector(accountLabelPopupChanged(_:))
 
@@ -3964,17 +3933,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         alert.addButton(withTitle: "Cancel")
 
         let response = alert.runModal()
-        guard let email = selectedAccountEmail(from: popup) else { return }
+        guard let id = selectedAccountID(from: popup) else { return }
         if response == .alertFirstButtonReturn {
             let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if value.isEmpty {
-                clearCustomLabel(forEmail: email)
+                clearCustomLabel(forID: id)
             } else {
-                setCustomLabel(limitedLabel(value), forEmail: email)
+                setCustomLabel(limitedLabel(value), forID: id)
             }
             rebuildMenu()
         } else if response == .alertSecondButtonReturn {
-            clearCustomLabel(forEmail: email)
+            clearCustomLabel(forID: id)
             rebuildMenu()
         }
         accountLabelDialogField = nil
@@ -3983,8 +3952,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
 
     @objc private func accountLabelPopupChanged(_ sender: NSPopUpButton) {
         guard let field = accountLabelDialogField,
-              let email = selectedAccountEmail(from: sender),
-              let account = accounts.first(where: { $0.email == email }) else { return }
+              let id = selectedAccountID(from: sender),
+              let account = accounts.first(where: { $0.id == id }) else { return }
         field.stringValue = displayLabel(for: account)
         field.placeholderString = defaultLabel(forEmail: account.email)
     }
@@ -4016,7 +3985,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
 
     @objc private func showRemoveAccountDialog() {
         guard !accounts.isEmpty else { return }
-        let popup = accountPopup(width: 320)
+        let popup = accountPopup(width: 320, includeActive: false)
+        guard popup.numberOfItems > 0 else { return }
         let alert = NSAlert()
         alert.messageText = "Remove account?"
         alert.informativeText = "Remove the selected account from codex-auth switching."
@@ -4026,8 +3996,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         alert.addButton(withTitle: "Cancel")
 
         if alert.runModal() == .alertFirstButtonReturn,
-           let email = selectedAccountEmail(from: popup) {
-            runAccountMaintenance(title: "Removing account", args: ["remove", email])
+           let id = selectedAccountID(from: popup) {
+            removeAccountFromRowAction(id: id)
         }
     }
 
@@ -4265,12 +4235,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     }
 
     @objc private func setAccountLabel(_ sender: NSMenuItem) {
-        guard let email = sender.representedObject as? String,
-              let account = accounts.first(where: { $0.email == email }) else { return }
+        guard let id = sender.representedObject as? String,
+              let account = accounts.first(where: { $0.id == id }) else { return }
 
         let alert = NSAlert()
         alert.messageText = "Set display label"
-        alert.informativeText = "Choose the label shown in the menu bar for \(account.email). Use up to four characters."
+        alert.informativeText = "Choose the label shown in the menu bar for \(account.displayName). Use up to four characters."
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")
 
@@ -4281,33 +4251,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         if alert.runModal() == .alertFirstButtonReturn {
             let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if value.isEmpty {
-                clearCustomLabel(forEmail: email)
+                clearCustomLabel(forID: id)
             } else {
-                setCustomLabel(limitedLabel(value), forEmail: email)
+                setCustomLabel(limitedLabel(value), forID: id)
             }
             rebuildMenu()
         }
     }
 
     @objc private func clearAccountLabel(_ sender: NSMenuItem) {
-        guard let email = sender.representedObject as? String else { return }
-        clearCustomLabel(forEmail: email)
+        guard let id = sender.representedObject as? String else { return }
+        clearCustomLabel(forID: id)
         rebuildMenu()
     }
 
     @objc private func removeAccount(_ sender: NSMenuItem) {
         guard let query = sender.representedObject as? String,
-              let account = accounts.first(where: { $0.email == query || $0.selector == query }) else { return }
+              let account = accounts.first(where: { $0.id == query }) else { return }
 
         let alert = NSAlert()
         alert.messageText = "Remove account?"
-        alert.informativeText = "Remove \(account.email) from codex-auth switching?"
+        alert.informativeText = "Remove \(account.displayName) from codex-auth switching?"
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Remove")
         alert.addButton(withTitle: "Cancel")
 
         if alert.runModal() == .alertFirstButtonReturn {
-            runAccountMaintenance(title: "Removing account", args: ["remove", query])
+            removeAccountFromRowAction(id: query)
         }
     }
 
@@ -4333,19 +4303,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
             showAlert(title: "Cannot toggle", message: "Toggle requires exactly two saved accounts and one active account.")
             return
         }
-        switchTo(query: inactive.email)
+        switchTo(id: inactive.id)
     }
 
     @objc private func switchAccount(_ sender: NSMenuItem) {
         guard let query = sender.representedObject as? String else { return }
-        switchTo(query: query)
+        switchTo(id: query)
     }
 
-    private func switchTo(query: String, automatic: Bool = false) {
+    private func switchTo(id: String, automatic: Bool = false) {
         guard !isSwitching else { return }
         clearArmedSwitch()
-        let target = accounts.first(where: { $0.email == query || $0.selector == query })
-        if let target, accountNeedsLogin(target) {
+        guard let target = accounts.first(where: { $0.id == id }), !target.isActive else { return }
+        let language = languageStore.load()
+        if accountNeedsLogin(target) {
             showAlert(
                 title: "Account needs login",
                 message: "Account \(displayLabel(for: target)) has an expired Codex session. Re-login it with Add Account, then refresh."
@@ -4358,7 +4329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         let switchStatusAnimationGeneration = beginStatusAnimation(title: "Switching")
         refreshAccountPanelContentIfVisible()
 
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
             if let syncError = self.syncActiveAuthSnapshot() {
                 DispatchQueue.main.async {
                     self.isSwitching = false
@@ -4370,7 +4341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
                 return
             }
 
-            let switchResult = self.runCodexAuth(["switch", query])
+            let switchResult = self.runAccountCommand("switch", id: target.id, language: language)
             if switchResult.status != 0 {
                 DispatchQueue.main.async {
                     self.recordSwitch(from: previous, to: target, automatic: automatic, reason: "auth switch", result: "failed")
@@ -4383,11 +4354,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
                 return
             }
 
-            let verification = self.verifyActiveAccount(expectedEmail: target?.email ?? query)
+            let verification = self.verifyActiveAccount(expectedID: target.id)
             guard verification.status == 0 else {
                 var rollbackMessage = "Verification failed: \(verification.output)"
                 if let previous {
-                    let rollback = self.runCodexAuth(["switch", previous.email])
+                    let rollback = self.runAccountCommand("switch", id: previous.id, language: language)
                     rollbackMessage += rollback.status == 0 ? "\nThe previous account was restored." : "\nRollback also failed: \(rollback.output)"
                 }
                 DispatchQueue.main.async {
@@ -4425,14 +4396,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         }
     }
 
-    private nonisolated func verifyActiveAccount(expectedEmail: String) -> CommandResult {
+    private nonisolated func verifyActiveAccount(expectedID: String) -> CommandResult {
         for attempt in 1...3 {
             let result = runCodexAuth(["list", "--skip-api"])
-            if result.status == 0 {
-                let parsed = parseAccounts(result.output, usageIsLive: false)
-                if parsed.contains(where: { $0.isActive && $0.email.caseInsensitiveCompare(expectedEmail) == .orderedSame }) {
-                    return CommandResult(status: 0, output: "active account verified")
-                }
+            if result.status == 0, let registry = SavedAccountRegistry.load(),
+               let key = registry.activeAccountKey, SavedAccountRegistry.id(for: key) == expectedID,
+               registry.parseAccounts(result.output, usageIsLive: false).contains(where: { $0.id == expectedID && $0.isActive }) {
+                return CommandResult(status: 0, output: "active account verified")
             }
             if attempt < 3 { Thread.sleep(forTimeInterval: 0.6) }
         }
@@ -4508,7 +4478,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
               accounts.count > 1,
               let active = accounts.first(where: { $0.isActive }),
               let activeFiveHour = active.fiveHourUsedPercent,
-              let target = bestAutoSwitchTarget(excluding: active.email) else {
+              let target = bestAutoSwitchTarget(excluding: active.id) else {
             return
         }
         if protectFrontmostCodex, codexIsFrontmost() {
@@ -4523,19 +4493,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
             guard activeFiveHour <= 0 else { return }
         }
 
-        let key = "\(active.email)|\(target.email)|\(autoSwitchThreshold)|\(mode.rawValue)"
+        let key = "\(active.id)|\(target.id)|\(autoSwitchThreshold)|\(mode.rawValue)"
         guard !notifiedAutoSwitchPauseKeys.contains(key) else { return }
         notifiedAutoSwitchPauseKeys.insert(key)
         if mode == .ask || mode == .zero {
             sendAutoSwitchPrompt(active: active, target: target, activeFiveHour: activeFiveHour)
         } else {
-            switchTo(query: target.email, automatic: true)
+            switchTo(id: target.id, automatic: true)
         }
     }
 
-    private func bestAutoSwitchTarget(excluding activeEmail: String) -> CodexAccount? {
+    private func bestAutoSwitchTarget(excluding activeID: String) -> CodexAccount? {
         accounts
-            .filter { $0.email != activeEmail }
+            .filter { $0.id != activeID }
             .filter { ($0.fiveHourUsedPercent ?? -1) > autoSwitchThreshold }
             .filter { !accountNeedsLogin($0) }
             .sorted { accountScore($0) > accountScore($1) }
@@ -4545,7 +4515,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     private func accountScore(_ account: CodexAccount) -> Int {
         let fiveHour = account.fiveHourUsedPercent ?? -100
         let weekly = account.weeklyUsedPercent ?? -100
-        let resets = resetCreditsByEmail[account.email]?.displayCount ?? 0
+        let resets = resetCreditsByID[account.id]?.displayCount ?? 0
         return (fiveHour * 3) + weekly + min(resets, 5) * 4
     }
 
@@ -4553,16 +4523,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         sendNotification(
             title: "Codex usage is low",
             subtitle: "\(toolbarLabel(for: active)) \(activeFiveHour)% -> \(toolbarLabel(for: target)) \(remainingPercentText(fromUsed: target.fiveHourUsedPercent))",
-            body: "Switch to \(target.email) and relaunch Codex?",
+            body: "Switch to \(target.displayName) and relaunch Codex?",
             categoryIdentifier: autoSwitchNotificationCategory,
-            userInfo: ["targetEmail": target.email]
+            userInfo: ["targetID": target.id]
         )
     }
 
     private func checkUsageReminder(account: CodexAccount, metric: String, percent: Int?) {
         guard let percent else { return }
         let threshold = reminderThreshold
-        let key = "\(account.email)|\(metric)|\(threshold)"
+        let key = "\(account.id)|\(metric)|\(threshold)"
         if percent <= threshold {
             guard !notifiedLowUsageKeys.contains(key) else { return }
             notifiedLowUsageKeys.insert(key)
@@ -4578,8 +4548,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
             title: "Codex usage is low",
             subtitle: "\(label) · \(metric) \(percent)%",
             body: autoSwitchEnabled
-                ? "\(account.email) is at or below \(reminderThreshold)%. Auto-switch is enabled at \(autoSwitchThreshold)% for 5hr usage."
-                : "\(account.email) is at or below \(reminderThreshold)%. Switch to another saved account from the menu bar when you are ready.",
+                ? "\(account.displayName) is at or below \(reminderThreshold)%. Auto-switch is enabled at \(autoSwitchThreshold)% for 5hr usage."
+                : "\(account.displayName) is at or below \(reminderThreshold)%. Switch to another saved account from the menu bar when you are ready.",
             reportResult: reportResult
         )
     }
@@ -4787,9 +4757,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         defer { completionHandler() }
         switch response.actionIdentifier {
         case switchNowActionIdentifier:
-            guard let targetEmail = response.notification.request.content.userInfo["targetEmail"] as? String else { return }
+            guard let targetID = response.notification.request.content.userInfo["targetID"] as? String else { return }
             DispatchQueue.main.async { [weak self] in
-                self?.switchTo(query: targetEmail, automatic: true)
+                self?.switchTo(id: targetID, automatic: true)
             }
         default:
             return
@@ -4829,7 +4799,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         }
     }
 
-    private func runAccountMaintenance(title: String, args: [String], restartAfterSuccess: Bool = false, loginBrowser: URL? = nil) {
+    private func runAccountMaintenance(title: String, args: [String], removalID: String? = nil, restartAfterSuccess: Bool = false, loginBrowser: URL? = nil) {
         guard !isSwitching else { return }
         let language = languageStore.load()
         isSwitching = true
@@ -4838,7 +4808,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
 
         DispatchQueue.global(qos: .userInitiated).async {
             let result: CommandResult
-            if let loginBrowser {
+            if let removalID {
+                result = self.runAccountCommand("remove", id: removalID, language: language)
+            } else if let loginBrowser {
                 if let cli = self.bundledCodexCLIPath, let auth = self.codexAuthPath() {
                     let login = BrowserAccountLogin.run(executable: cli, environment: self.augmentedEnvironment(), language: language) { url in
                         self.run("/usr/bin/open", ["-n", "-a", loginBrowser.path, "--args", "--incognito", url.absoluteString])
@@ -5236,41 +5208,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         return ProcessLookupPolicy.parse(status: result.status, output: result.output)
     }
 
-    private nonisolated func parseAccounts(_ output: String, usageIsLive: Bool = true) -> [CodexAccount] {
-        output.split(whereSeparator: \.isNewline).compactMap { rawLine in
-            let line = String(rawLine)
-            let tokens = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
-            guard !tokens.isEmpty else { return nil }
-
-            let isActive = tokens.first == "*"
-            let offset = isActive ? 1 : 0
-            guard tokens.count >= offset + 3 else { return nil }
-            guard tokens[offset].allSatisfy(\.isNumber) else { return nil }
-
-            let selector = tokens[offset]
-            let email = tokens[offset + 1]
-            let plan = tokens[offset + 2]
-            var cursor = offset + 3
-            let fiveHour = Self.parseUsage(tokens, from: cursor, usageIsLive: usageIsLive)
-            cursor = fiveHour.nextIndex
-            let weekly = Self.parseUsage(tokens, from: cursor, usageIsLive: usageIsLive)
-            cursor = weekly.nextIndex
-            let lastActivity = tokens.dropFirst(cursor).joined(separator: " ")
-
-            return CodexAccount(
-                selector: selector,
-                email: email,
-                plan: plan,
-                fiveHourUsage: fiveHour.text,
-                weeklyUsage: weekly.text,
-                fiveHourUsedPercent: fiveHour.usedPercent,
-                weeklyUsedPercent: weekly.usedPercent,
-                lastActivity: lastActivity.isEmpty ? "-" : lastActivity,
-                isActive: isActive
-            )
-        }
-    }
-
     private func demoAccounts() -> [CodexAccount] {
         let requestedCount = Int(ProcessInfo.processInfo.environment["CODEX_ACCOUNT_SWITCHER_DEMO_COUNT"] ?? "") ?? 3
         let count = min(20, max(1, requestedCount))
@@ -5292,7 +5229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         }
     }
 
-    private func demoResetCreditsByEmail(for accounts: [CodexAccount]) -> [String: ResetCreditsSnapshot] {
+    private func demoResetCreditsByID(for accounts: [CodexAccount]) -> [String: ResetCreditsSnapshot] {
         let now = Date()
         var snapshots: [String: ResetCreditsSnapshot] = [:]
         for (index, account) in accounts.enumerated() {
@@ -5319,7 +5256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
                 )
             }
 
-            snapshots[account.email] = ResetCreditsSnapshot(
+            snapshots[account.id] = ResetCreditsSnapshot(
                 availableCount: credits.count,
                 credits: credits,
                 lastUpdatedText: "just now",
@@ -5327,55 +5264,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
             )
         }
         return snapshots
-    }
-
-    private nonisolated static func parseUsage(_ tokens: [String], from startIndex: Int, usageIsLive: Bool = true) -> (text: String, usedPercent: Int?, nextIndex: Int) {
-        guard startIndex < tokens.count else {
-            return ("-", nil, startIndex)
-        }
-
-        let first = tokens[startIndex]
-        if first == "-" {
-            return ("-", nil, startIndex + 1)
-        }
-        if !first.contains("%") {
-            if usageIsLive, let errorText = usageErrorText(for: first) {
-                return (errorText, nil, startIndex + 1)
-            }
-            return (usageIsLive ? "Unavailable" : "-", nil, startIndex + 1)
-        }
-
-        var parts = [first]
-        var cursor = startIndex + 1
-        if cursor < tokens.count, tokens[cursor].hasPrefix("(") {
-            while cursor < tokens.count {
-                parts.append(tokens[cursor])
-                if tokens[cursor].hasSuffix(")") {
-                    cursor += 1
-                    break
-                }
-                cursor += 1
-            }
-        }
-
-        let text = usageIsLive ? parts.joined(separator: " ") : "-"
-        return (text, usageIsLive ? firstPercent(in: first) : nil, cursor)
-    }
-
-    private nonisolated static func usageErrorText(for token: String) -> String? {
-        switch token {
-        case "400", "401":
-            return "Login expired"
-        case "403":
-            return "Usage blocked"
-        default:
-            return nil
-        }
-    }
-
-    private nonisolated static func firstPercent(in token: String) -> Int? {
-        let digits = token.prefix { $0.isNumber }
-        return digits.isEmpty ? nil : Int(digits)
     }
 
     private func fetchResetCreditsForRefresh(
@@ -5394,10 +5282,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         let refreshed = await withTaskGroup(of: (String, DirectUsageSnapshot)?.self) { group in
             for account in accounts {
                 group.addTask {
-                    guard case .success(let auth) = self.savedAuth(forEmail: account.email) else { return nil }
+                    guard case .success(let auth) = SavedAccountRegistry.savedAuth(for: account.id) else { return nil }
                     let refreshedAuth = await self.maybeRefreshAuth(auth)
                     guard case .success(let usage) = await self.fetchDirectUsage(using: refreshedAuth) else { return nil }
-                    return (account.email, usage)
+                    return (account.id, usage)
                 }
             }
             var resolved: [(String, DirectUsageSnapshot)] = []
@@ -5456,8 +5344,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     }
 
     private func performTokenRefresh(auth: SavedAccountAuth, refreshToken: String) async -> SavedAccountAuth {
-        guard claimRefreshSlot(email: auth.email) else { return auth }
-        defer { releaseRefreshSlot(email: auth.email) }
+        guard claimRefreshSlot(id: auth.id) else { return auth }
+        defer { releaseRefreshSlot(id: auth.id) }
 
         let result = await CodexTokenRefresher.refresh(refreshToken: refreshToken)
 
@@ -5480,18 +5368,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         }
     }
 
-    private func claimRefreshSlot(email: String) -> Bool {
+    private func claimRefreshSlot(id: String) -> Bool {
         refreshInFlightLock.lock()
         defer { refreshInFlightLock.unlock() }
-        guard !refreshInFlightEmails.contains(email) else { return false }
-        refreshInFlightEmails.insert(email)
+        guard !refreshInFlightIDs.contains(id) else { return false }
+        refreshInFlightIDs.insert(id)
         return true
     }
 
-    private func releaseRefreshSlot(email: String) {
+    private func releaseRefreshSlot(id: String) {
         refreshInFlightLock.lock()
         defer { refreshInFlightLock.unlock() }
-        refreshInFlightEmails.remove(email)
+        refreshInFlightIDs.remove(id)
     }
 
     private func writeBackRefreshedTokens(auth: SavedAccountAuth, payload: CodexTokenRefreshPayload) {
@@ -5545,21 +5433,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     private func notifyLoginExpiredIfNeeded(auth: SavedAccountAuth) {
         let defaults = UserDefaults.standard
         let cooldowns = defaults.dictionary(forKey: loginExpiredCooldownDefaultsKey) as? [String: TimeInterval] ?? [:]
-        let lastNotified = cooldowns[auth.email] ?? 0
+        let account = accounts.first { $0.id == auth.id }
+        let lastNotified = cooldowns[auth.id] ?? 0
         let now = Date().timeIntervalSince1970
         guard now - lastNotified >= loginExpiredNotificationCooldown else { return }
         var updated = cooldowns
-        updated[auth.email] = now
+        updated[auth.id] = now
         defaults.set(updated, forKey: loginExpiredCooldownDefaultsKey)
         sendNotification(
             title: "Codex account login expired",
-            subtitle: displayLabel(for: auth.email),
-            body: "Auto token refresh failed for \(auth.email). Run `codex-auth login` to restore this account."
+            subtitle: account.map { displayLabel(for: $0) } ?? defaultLabel(forEmail: auth.email),
+            body: "Auto token refresh failed for \(account?.displayName ?? auth.email). Run `codex-auth login` to restore this account."
         )
-    }
-
-    private func displayLabel(for email: String) -> String {
-        limitedLabel(customLabel(forEmail: email) ?? defaultLabel(forEmail: email))
     }
 
     private func parseDirectUsageResponse(_ responseData: Data) -> DirectUsageFetchResult {
@@ -5730,7 +5615,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
                 for account in batch {
                     group.addTask {
                         let snapshot: ResetCreditsSnapshot
-                        switch self.savedAuth(forEmail: account.email) {
+                        switch SavedAccountRegistry.savedAuth(for: account.id) {
                         case .success(let auth):
                             switch await self.fetchResetCredits(using: auth) {
                             case .success(let fetched):
@@ -5741,19 +5626,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
                         case .failure(let message):
                             snapshot = ResetCreditsSnapshot(availableCount: nil, credits: [], lastUpdatedText: "never", lastError: message)
                         }
-                        return (account.email, snapshot)
+                        return (account.id, snapshot)
                     }
                 }
                 var resolved: [(String, ResetCreditsSnapshot)] = []
                 for await result in group { resolved.append(result) }
                 return resolved
             }
-            for (email, snapshot) in batchResults { results[email] = snapshot }
+            for (id, snapshot) in batchResults { results[id] = snapshot }
             startIndex = endIndex
         }
         if creditExpiryNotificationsEnabled {
-            for (email, snapshot) in results {
-                checkCreditExpiryNotifications(snapshot: snapshot, email: email)
+            for (id, snapshot) in results {
+                if let account = accounts.first(where: { $0.id == id }) {
+                    checkCreditExpiryNotifications(snapshot: snapshot, account: account)
+                }
             }
         }
         return results
@@ -5761,12 +5648,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
 
     private func checkCreditExpiryNotifications() {
         guard creditExpiryNotificationsEnabled else { return }
-        for (email, snapshot) in resetCreditsByEmail {
-            checkCreditExpiryNotifications(snapshot: snapshot, email: email)
+        for account in accounts {
+            if let snapshot = resetCreditsByID[account.id] {
+                checkCreditExpiryNotifications(snapshot: snapshot, account: account)
+            }
         }
     }
 
-    private func checkCreditExpiryNotifications(snapshot: ResetCreditsSnapshot, email: String) {
+    private func checkCreditExpiryNotifications(snapshot: ResetCreditsSnapshot, account: CodexAccount) {
         let now = Date()
         let expiring: [(id: String, expiresAt: TimeInterval)] = snapshot.credits.compactMap { credit in
             guard let expiresAt = credit.expiresAt else { return nil }
@@ -5793,8 +5682,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         let count = expiring.count
         sendNotification(
             title: "Reset credits expire soon",
-            subtitle: "\(displayLabel(for: email)) · \(count) credit\(count == 1 ? "" : "s")",
-            body: "\(count) reset credit\(count == 1 ? "" : "s") for \(email) expire \(dateText). Open the RESETS panel to use them before they are lost."
+            subtitle: "\(displayLabel(for: account)) · \(count) credit\(count == 1 ? "" : "s")",
+            body: "\(count) reset credit\(count == 1 ? "" : "s") for \(account.displayName) expire \(dateText). Open the RESETS panel to use them before they are lost."
         )
     }
 
@@ -5920,45 +5809,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         ))
     }
 
-    private nonisolated func savedAuth(forEmail email: String) -> SavedAccountAuthResult {
-        let root = URL(fileURLWithPath: "\(NSHomeDirectory())/.codex/accounts")
-        let registryURL = root.appendingPathComponent("registry.json")
-        guard
-            let registryData = try? Data(contentsOf: registryURL),
-            let registry = try? JSONSerialization.jsonObject(with: registryData) as? [String: Any],
-            let registryAccounts = registry["accounts"] as? [[String: Any]],
-            let registryAccount = registryAccounts.first(where: { ($0["email"] as? String) == email }),
-            let accountKey = registryAccount["account_key"] as? String,
-            !accountKey.isEmpty,
-            let expectedAccountID = registryAccount["chatgpt_account_id"] as? String,
-            !expectedAccountID.isEmpty
-        else {
-            return .failure("saved account registry was not readable")
+    private nonisolated func runAccountCommand(_ command: String, id: String, language: AppLanguage) -> CommandResult {
+        guard let query = SavedAccountRegistry.load()?.query(for: id, removing: command == "remove") else {
+            return CommandResult(status: 1, output: LocalizedText.value(.workspaceUnavailable, language: language))
         }
-
-        guard let authURL = SavedAccountAuthFilePolicy.fileURL(accountKey: accountKey, expectedAccountID: expectedAccountID, root: root) else {
-            return .failure("saved account auth file was not found")
-        }
-        guard
-            let authData = try? Data(contentsOf: authURL),
-            let auth = try? JSONSerialization.jsonObject(with: authData) as? [String: Any],
-            let tokens = auth["tokens"] as? [String: Any],
-            let accessToken = tokens["access_token"] as? String,
-            let accountID = tokens["account_id"] as? String,
-            !accessToken.isEmpty,
-            !accountID.isEmpty
-        else {
-            return .failure("saved account auth token was not readable")
-        }
-
-        return .success(SavedAccountAuth(
-            accountKey: accountKey,
-            email: email,
-            accessToken: accessToken,
-            accountID: accountID,
-            refreshToken: tokens["refresh_token"] as? String,
-            lastRefresh: CodexAuthDate.parseLastRefresh(tokens["last_refresh"] as? String)
-        ))
+        return runCodexAuth([command, query])
     }
 
     private nonisolated func runCodexAuth(_ args: [String]) -> CommandResult {
@@ -6183,7 +6038,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
     }
 
     private func displayLabel(for account: CodexAccount) -> String {
-        limitedLabel(customLabel(forEmail: account.email) ?? defaultLabel(forEmail: account.email))
+        limitedLabel(customLabel(for: account) ?? defaultLabel(forEmail: account.email))
     }
 
     private func defaultLabel(forEmail email: String) -> String {
@@ -6207,19 +6062,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @MainActor UNUserNotif
         return first.uppercased() + plan.dropFirst().lowercased()
     }
 
-    private func customLabel(forEmail email: String) -> String? {
-        accountLabels()[email]
+    private func customLabel(for account: CodexAccount) -> String? {
+        let labels = accountLabels()
+        return labels[account.id] ?? labels[account.email]
     }
 
-    private func setCustomLabel(_ label: String, forEmail email: String) {
+    private func setCustomLabel(_ label: String, forID id: String) {
         var labels = accountLabels()
-        labels[email] = label
+        labels[id] = label
         UserDefaults.standard.set(labels, forKey: labelsDefaultsKey)
     }
 
-    private func clearCustomLabel(forEmail email: String) {
+    private func clearCustomLabel(forID id: String) {
         var labels = accountLabels()
-        labels.removeValue(forKey: email)
+        labels.removeValue(forKey: id)
+        if let account = accounts.first(where: { $0.id == id }),
+           let legacy = labels.removeValue(forKey: account.email) {
+            for other in accounts where other.email == account.email && other.id != id && labels[other.id] == nil {
+                labels[other.id] = legacy
+            }
+        }
         UserDefaults.standard.set(labels, forKey: labelsDefaultsKey)
     }
 

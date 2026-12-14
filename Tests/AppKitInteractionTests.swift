@@ -10,6 +10,7 @@ struct AppKitInteractionTests {
         testNativeTableMapsSelectionToExactAccount()
         testNativeTableOffersDeleteOnlyForInactiveAccount()
         testNativeTableMapsDeleteToExactAccount()
+        testSharedEmailWorkspaceActions()
         testNativeTableProvidesFinalCellWidth()
         testAccountRowHostingViewFollowsTableWidth()
         testAccountRowHostingViewPreservesTableGestures()
@@ -150,6 +151,23 @@ struct AppKitInteractionTests {
         expect(deleted == "second@example.com", "requesting deletion of the active row must do nothing")
     }
 
+    private static func testSharedEmailWorkspaceActions() {
+        var active = account(email: "shared@example.com", active: true)
+        active.registryID = "active"
+        active.workspaceName = "Team One"
+        var other = account(email: active.email, active: false)
+        other.registryID = "other"
+        other.workspaceName = "Team Two"
+        var selected: String?
+        var deleted: String?
+        let table = makeTable(accounts: [active, other], onSelect: { selected = $0.id }, onDelete: { deleted = $0.id })
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        table.tableViewSelectionDidChange(Notification(name: NSTableView.selectionDidChangeNotification, object: table))
+        table.deleteAccount(at: 1)
+        table.deleteAccount(at: 0)
+        expect(selected == other.id && deleted == other.id, "select and delete only the inactive workspace under a shared email")
+    }
+
     private static func testNativeTableProvidesFinalCellWidth() {
         var suppliedWidth: CGFloat = 0
         let table = makeTable(rowViewProvider: { account, frame in
@@ -181,18 +199,27 @@ struct AppKitInteractionTests {
     }
 
     private static func testAccountRowHostingViewPreservesTableGestures() {
-        let passiveHost = AccountRowHostingView(
-            frame: NSRect(x: 0, y: 0, width: 440, height: 48),
-            rootView: Color.clear,
-            passesGesturesToTable: true
-        )
-        let interactiveHost = AccountRowHostingView(
-            frame: NSRect(x: 0, y: 0, width: 440, height: 78),
-            rootView: Color.clear,
-            passesGesturesToTable: false
-        )
-        expect(passiveHost.hitTest(NSPoint(x: 10, y: 10)) == nil, "normal rows must leave click and swipe handling to NSTableView")
-        expect(interactiveHost.hitTest(NSPoint(x: 10, y: 10)) != nil, "confirmation rows must deliver clicks to their SwiftUI buttons")
+        // A detached NSHostingView cannot hit-test its SwiftUI controls.
+        _ = NSApplication.shared
+        let frame = NSRect(x: 0, y: 0, width: 492, height: 78)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        var row = account(email: "member@example.org", active: false)
+        row.workspaceName = "Design Team"
+        for language in AppLanguage.allCases {
+            for armed in [false, true] {
+                let content = AccountRowView(
+                    account: row, displayIndex: 2, isArmed: armed, language: language,
+                    theme: PanelTheme(isDark: true), onCancel: {}, onSwitch: {}
+                )
+                let host = AccountRowHostingView(frame: frame, rootView: content, passesGesturesToTable: !armed)
+                window.contentView?.addSubview(host)
+                window.contentView?.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                let hit = host.hitTest(NSPoint(x: frame.maxX - 52, y: frame.midY))
+                expect((hit != nil) == armed, "only an armed workspace row should intercept a click at the Switch button")
+                host.removeFromSuperview()
+            }
+        }
     }
 
     private static func testNativeSettingsSwitchUsesSmallSystemControl() {
@@ -204,13 +231,14 @@ struct AppKitInteractionTests {
     }
 
     private static func makeTable(
+        accounts: [CodexAccount]? = nil,
         onSelect: @escaping (CodexAccount) -> Void = { _ in },
         onDelete: @escaping (CodexAccount) -> Void = { _ in },
         rowViewProvider: AccountListTableView.RowViewProvider? = nil
     ) -> AccountListTableView {
         AccountListTableView(
             frame: NSRect(x: 0, y: 0, width: 480, height: 102),
-            accounts: [account(email: "first@example.com", active: true), account(email: "second@example.com", active: false)],
+            accounts: accounts ?? [account(email: "first@example.com", active: true), account(email: "second@example.com", active: false)],
             isInteractionEnabled: true,
             armedEmail: nil,
             deleteTitle: "Delete",

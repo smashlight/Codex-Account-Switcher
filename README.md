@@ -65,6 +65,12 @@ codex-auth login
 
 Repeat `codex-auth login` for each account you want to use.
 
+Each saved workspace has its own row, even when several share an email address.
+The panel shows the remaining five-hour and weekly percentages and their reset
+times when available. **Start limits** sends one short model request per saved
+entry and can consume quota. To remove an inactive workspace locally, swipe
+left on its row and choose **Delete**. The switcher blocks ambiguous CLI matches.
+
 On current ChatGPT desktop builds, the bundled CLI lives inside
 `ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS`.
 The switcher's **Add Account** action discovers it automatically, with support

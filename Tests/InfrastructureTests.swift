@@ -56,6 +56,7 @@ struct InfrastructureTests {
         try testBrowserAccountLogin()
         try testLimitWarmupRequestAndResponse()
         try testSavedAccountAuthFilePolicy()
+        try testWorkspaceRouting()
         testSettingsNumericPolicy()
         testResetRefreshPolicy()
         testUsageRefreshPolicy()
@@ -620,6 +621,97 @@ struct InfrastructureTests {
         expect(!CodexLimitWarmupClient.completed(HTTPPayload(data: Data(complete.utf8), statusCode: 401)), "auth rejection is not success")
     }
 
+    private static func testWorkspaceRouting() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let email = "shared@example.com"
+        let old = ["account_key": "user::old", "chatgpt_account_id": "old", "email": email,
+                   "account_name": "Рабочая область A: @example", "plan": "team"]
+        let current = ["account_key": "user::new", "chatgpt_account_id": "new", "email": email,
+                       "account_name": "B: @example", "plan": "team"]
+        func registry(_ entries: [[String: String]]) throws -> SavedAccountRegistry? {
+            let json: [String: Any] = ["active_account_key": "user::new", "accounts": entries]
+            try JSONSerialization.data(withJSONObject: json).write(to: root.appendingPathComponent("registry.json"))
+            return SavedAccountRegistry.load(root: root)
+        }
+        let grouped = """
+             ACCOUNT                          PLAN      5H USAGE      WEEKLY USAGE            LAST ACTIVITY
+             shared@example.com
+          01   Рабочая область A: @example   Business  401           401                    1d ago
+        * 02   B: @example                   Business  100% (14:48)  79% (22:43 on 19 Dec)  Now
+        """
+        guard let saved = try registry([current, old]) else {
+            expect(false, "workspace registry should decode"); return
+        }
+        let rows = saved.parseAccounts(grouped, usageIsLive: true)
+        guard rows.count == 2 else { expect(false, "group header is not a third account"); return }
+        let first = rows[0], second = rows[1]
+        expect(first.email == email && second.email == email && first.id != second.id, "same login keeps separate identities")
+        expect(!first.isActive && second.isActive, "active workspace follows the starred row and registry key")
+        expect(first.fiveHourUsage == "Login expired" && first.weeklyUsedPercent == nil, "401 belongs only to the old workspace")
+        expect(second.plan == "Business" && second.lastActivity == "Now", "a workspace name must not shift the columns")
+        expect(second.fiveHourUsedPercent == 100 && second.weeklyUsedPercent == 79, "both percentages belong to the correct workspace")
+        expect(second.fiveHourUsage == "100% (14:48)" && second.weeklyUsage == "79% (22:43 on 19 Dec)", "retain both reset dates")
+        expect(second.displayName == "B: @example · shared@example.com", "identity shows the workspace and email")
+        for language in AppLanguage.allCases {
+            let text = AccountUsagePresentationPolicy.resetText(for: second, language: language)
+            expect(text.contains("14:48") && text.contains("22:43"), "show both reset times in each locale")
+        }
+        expect(saved.query(for: first.id, removing: true) == old["account_name"], "duplicate email removal requires a unique workspace")
+        expect(saved.query(for: second.id, removing: true) == nil, "reject active workspace removal")
+        expect(saved.query(for: second.id, removing: false) == current["account_name"], "switch to the requested workspace")
+        let cached = saved.parseAccounts(grouped, usageIsLive: false)
+        expect(cached[1].id == second.id && cached[1].fiveHourUsedPercent == nil, "offline usage preserves identity without claiming live data")
+
+        for workspace in ["old", "new"] {
+            let name = Data("user::\(workspace)".utf8).base64EncodedString().replacingOccurrences(of: "=", with: "")
+            let data = try JSONSerialization.data(withJSONObject: [
+                "tokens": ["account_id": workspace, "access_token": "fixture-\(workspace)"]
+            ])
+            try data.write(to: root.appendingPathComponent("\(name).auth.json"))
+        }
+        for (row, workspace) in [(first, "old"), (second, "new")] {
+            guard case .success(let auth) = SavedAccountRegistry.savedAuth(for: row.id, root: root) else {
+                expect(false, "resolve each saved session"); return
+            }
+            let request = try CodexLimitWarmupClient.makeRequest(using: auth)
+            expect(request.value(forHTTPHeaderField: "ChatGPT-Account-ID") == workspace, "send warmup to the selected workspace")
+            expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-\(workspace)", "use the matching fixture token")
+        }
+        func snapshot(_ remaining: Int) -> DirectUsageSnapshot {
+            let window = UsageLimitWindowSnapshot(remainingPercent: remaining, resetAt: nil)
+            return DirectUsageSnapshot(fiveHour: window, weekly: window)
+        }
+        let snapshots = [first.id: snapshot(10), second.id: snapshot(79)]
+        let now = Date()
+        let live = PoolHistorySample.makeLive(snapshots: snapshots, accounts: rows, now: now)
+        let panel = PoolHistorySample.makeCurrent(accounts: rows, snapshots: snapshots, now: now)
+        expect(live?.poolTotal == 89 && panel?.poolTotal == 89, "count workspace limits independently")
+        expect(Set(live?.accounts.map(\.key) ?? []) == Set(panel?.accounts.map(\.key) ?? []), "panel and history use the same keys")
+
+        guard let single = try registry([current]) else { expect(false, "single workspace registry"); return }
+        let flat = single.parseAccounts("* 01 shared@example.com Business 98% (15:00) 77% (Fri 22:43) Now", usageIsLive: true)
+        expect(flat.first?.id == second.id && flat.first?.workspaceName == "B: @example", "preserve name and key after CLI collapses a group")
+        expect(flat.first?.fiveHourUsedPercent == 98 && flat.first?.weeklyUsedPercent == 77, "flat CLI rows retain both limits")
+        expect(single.query(for: second.id, removing: false) == email, "prefer full email for unique logins")
+        expect(single.query(for: first.id, removing: true) == nil, "stale row cannot delete a surviving workspace")
+        if case .success = SavedAccountRegistry.savedAuth(for: first.id, root: root) {
+            expect(false, "never substitute another workspace after removal")
+        }
+
+        var duplicate = old
+        duplicate["account_name"] = current["account_name"]
+        duplicate["alias"] = "--all"
+        let ambiguous = try registry([current, duplicate])
+        expect(ambiguous?.query(for: first.id, removing: true) == nil, "ambiguous names and flag aliases cannot be passed to remove")
+        duplicate["alias"] = "office"
+        let aliased = try registry([current, duplicate])
+        let aliasedRows = aliased?.parseAccounts("shared@example.com\n 01 office (B: @example) Business 45% 88% Now", usageIsLive: true)
+        expect(aliasedRows?.first(where: { $0.id == first.id })?.weeklyUsedPercent == 88, "match an alias with the workspace in parentheses")
+        expect(aliased?.query(for: first.id, removing: true) == "office", "a unique alias resolves identical names")
+    }
+
     private static func testSavedAccountAuthFilePolicy() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -701,7 +793,7 @@ struct InfrastructureTests {
 
         let accessibility = LocalizedText.accountUsageAccessibility(
             pair: pair,
-            weeklyReset: "Недельный сброс: пт, 09:00",
+            resetDetail: "Недельный сброс: пт, 09:00",
             language: .russian
         )
         expect(accessibility.contains("5 часов: 10%"), "accessibility should name five-hour remaining usage")

@@ -172,6 +172,19 @@ enum AccountUsagePresentationPolicy {
         )
     }
 
+    static func resetText(for account: CodexAccount, language: AppLanguage) -> String {
+        let weekly = WeeklyResetFormatter.text(from: account.weeklyUsage, language: language)
+        let weekLabel = LocalizedText.value(.weeklyShort, language: language)
+        guard account.hasFiveHourWindow,
+              let start = account.fiveHourUsage.firstIndex(of: "("),
+              let end = account.fiveHourUsage.firstIndex(of: ")"), start < end else {
+            return weekly == "--" ? weekly : "\(weekLabel) \(weekly)"
+        }
+        let time = account.fiveHourUsage[account.fiveHourUsage.index(after: start)..<end]
+        let short = "\(LocalizedText.value(.fiveHourShort, language: language)) \(time)"
+        return weekly == "--" ? short : "\(short)   \(weekLabel) \(weekly)"
+    }
+
     private static func percentText(_ remaining: Int?) -> String {
         guard let remaining else { return "--" }
         return "\(min(100, max(0, remaining)))%"
@@ -1948,6 +1961,210 @@ enum CodexAuthDate {
     }
 }
 
+// The CLI groups multiple workspaces under one email and omits the
+// workspace name entirely when only one remains. The registry owns identity.
+struct SavedAccountRegistry: Decodable {
+    struct Entry: Decodable {
+        let accountKey: String
+        let chatgptAccountId: String
+        let email: String
+        let accountName: String?
+        let alias: String?
+        let plan: String?
+
+        var id: String { SavedAccountRegistry.id(for: accountKey) }
+
+        var workspaceName: String? {
+            let name = (accountName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return name.isEmpty ? nil : name
+        }
+
+        var groupLabel: String {
+            guard let alias, !alias.isEmpty else { return workspaceName ?? "Personal" }
+            return workspaceName.map { "\(alias) (\($0))" } ?? alias
+        }
+    }
+
+    let accounts: [Entry]
+    let activeAccountKey: String?
+    static let directory = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".codex/accounts")
+
+    // Use a stable opaque ID in UI state, notifications and history, never raw registry keys.
+    static func id(for accountKey: String) -> String {
+        Data(SHA256.hash(data: Data(accountKey.utf8))).base64EncodedString()
+    }
+
+    static func load(root: URL = directory) -> Self? {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        guard let data = try? Data(contentsOf: root.appendingPathComponent("registry.json")),
+              let registry = try? decoder.decode(Self.self, from: data),
+              registry.accounts.allSatisfy({ !$0.accountKey.isEmpty && !$0.email.isEmpty }),
+              Set(registry.accounts.map(\.accountKey)).count == registry.accounts.count else { return nil }
+        return registry
+    }
+
+    static func savedAuth(for id: String, root: URL = directory) -> SavedAccountAuthResult {
+        guard let entry = load(root: root)?.accounts.first(where: { $0.id == id }) else {
+            return .failure("saved account registry was not readable")
+        }
+        let accountKey = entry.accountKey
+        let expectedAccountID = entry.chatgptAccountId
+        let email = entry.email
+        guard let authURL = SavedAccountAuthFilePolicy.fileURL(accountKey: accountKey, expectedAccountID: expectedAccountID, root: root) else {
+            return .failure("saved account auth file was not found")
+        }
+        guard
+            let authData = try? Data(contentsOf: authURL),
+            let auth = try? JSONSerialization.jsonObject(with: authData) as? [String: Any],
+            let tokens = auth["tokens"] as? [String: Any],
+            let accessToken = tokens["access_token"] as? String,
+            let accountID = tokens["account_id"] as? String,
+            !accessToken.isEmpty,
+            accountID == expectedAccountID
+        else {
+            return .failure("saved account auth token was not readable")
+        }
+
+        return .success(SavedAccountAuth(
+            accountKey: accountKey,
+            email: email,
+            accessToken: accessToken,
+            accountID: accountID,
+            refreshToken: tokens["refresh_token"] as? String,
+            lastRefresh: CodexAuthDate.parseLastRefresh(tokens["last_refresh"] as? String)
+        ))
+    }
+
+    // codex-auth matches substrings across all three fields. Never send
+    // an ambiguous query, a flag, a row number or a stale key to the CLI.
+    func query(for id: String, removing: Bool) -> String? {
+        guard let entry = accounts.first(where: { $0.id == id }),
+              !removing || entry.accountKey != activeAccountKey else { return nil }
+        for candidate in [entry.email, entry.alias, entry.workspaceName].compactMap({ $0 }) {
+            let query = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty, !query.hasPrefix("-"), !query.allSatisfy(\.isNumber),
+                  !query.contains(where: \.isNewline) else { continue }
+            let ambiguous = accounts.contains { other in
+                other.id != id && [other.email, other.alias, other.accountName].contains {
+                    $0?.localizedCaseInsensitiveContains(query) == true
+                }
+            }
+            if !ambiguous { return query }
+        }
+        return nil
+    }
+
+    func parseAccounts(_ output: String, usageIsLive: Bool) -> [CodexAccount] {
+        let groups = Dictionary(grouping: accounts, by: \.email)
+        var group: [Entry] = []
+        var rows: [String: CodexAccount] = [:]
+        for line in output.split(whereSeparator: \.isNewline) {
+            var tokens = line.split(whereSeparator: \.isWhitespace).map(String.init)
+            if tokens.count == 1, let members = groups[tokens[0]] {
+                group = members
+                continue
+            }
+            let active = tokens.first == "*"
+            if active { tokens.removeFirst() }
+            guard tokens.count >= 3, tokens[0].allSatisfy(\.isNumber) else { continue }
+            let selector = tokens.removeFirst()
+            let entry: Entry
+            if let standalone = groups[tokens[0]], standalone.count == 1 {
+                group = []
+                entry = standalone[0]
+                tokens.removeFirst()
+            } else {
+                // Workspace names may themselves contain spaces, @ or a plan name.
+                let matches = group.compactMap { member -> (Entry, Int)? in
+                    let label = member.groupLabel.split(whereSeparator: \.isWhitespace).map(String.init)
+                    return tokens.starts(with: label) ? (member, label.count) : nil
+                }
+                guard let match = matches.max(by: { $0.1 < $1.1 }),
+                      matches.filter({ $0.1 == match.1 }).count == 1 else { continue }
+                entry = match.0
+                tokens.removeFirst(match.1)
+            }
+            guard let plan = tokens.first else { continue }
+            let fiveHour = Self.parseUsage(tokens, from: 1, usageIsLive: usageIsLive)
+            let weekly = Self.parseUsage(tokens, from: fiveHour.nextIndex, usageIsLive: usageIsLive)
+            let activity = tokens.dropFirst(weekly.nextIndex).joined(separator: " ")
+            rows[entry.id] = CodexAccount(
+                selector: selector, email: entry.email, plan: plan,
+                fiveHourUsage: fiveHour.text, weeklyUsage: weekly.text,
+                fiveHourUsedPercent: fiveHour.usedPercent, weeklyUsedPercent: weekly.usedPercent,
+                lastActivity: activity.isEmpty ? "-" : activity,
+                isActive: active && entry.accountKey == activeAccountKey,
+                registryID: entry.id, workspaceName: entry.workspaceName
+            )
+        }
+
+        // If a display label is ambiguous or abbreviated, still fetch live data
+        // for every exact key without assigning another row's CLI percentages.
+        return accounts.enumerated().map { index, entry in
+            rows[entry.id] ?? CodexAccount(
+                selector: String(index + 1), email: entry.email, plan: entry.plan ?? "-",
+                fiveHourUsage: "-", weeklyUsage: "-", fiveHourUsedPercent: nil, weeklyUsedPercent: nil,
+                lastActivity: "-", isActive: entry.accountKey == activeAccountKey,
+                registryID: entry.id, workspaceName: entry.workspaceName
+            )
+        }.sorted { (Int($0.selector) ?? 0) < (Int($1.selector) ?? 0) }
+    }
+
+    private static func parseUsage(_ tokens: [String], from startIndex: Int, usageIsLive: Bool = true) -> (text: String, usedPercent: Int?, nextIndex: Int) {
+        guard startIndex < tokens.count else {
+            return ("-", nil, startIndex)
+        }
+
+        let first = tokens[startIndex]
+        if first == "-" {
+            return ("-", nil, startIndex + 1)
+        }
+        if !first.contains("%") {
+            if usageIsLive, let errorText = usageErrorText(for: first) {
+                return (errorText, nil, startIndex + 1)
+            }
+            return (usageIsLive ? "Unavailable" : "-", nil, startIndex + 1)
+        }
+
+        var parts = [first]
+        var cursor = startIndex + 1
+        if cursor < tokens.count, tokens[cursor].hasPrefix("(") {
+            while cursor < tokens.count {
+                parts.append(tokens[cursor])
+                if tokens[cursor].hasSuffix(")") {
+                    cursor += 1
+                    break
+                }
+                cursor += 1
+            }
+        }
+
+        let text = usageIsLive ? parts.joined(separator: " ") : "-"
+        return (text, usageIsLive ? firstPercent(in: first) : nil, cursor)
+    }
+
+    private static func usageErrorText(for token: String) -> String? {
+        switch token {
+        case "400", "401":
+            return "Login expired"
+        case "403":
+            return "Usage blocked"
+        default:
+            return nil
+        }
+    }
+
+    private static func firstPercent(in token: String) -> Int? {
+        let digits = token.prefix { $0.isNumber }
+        return digits.isEmpty ? nil : Int(digits)
+    }
+}
+
+extension SavedAccountAuth {
+    var id: String { SavedAccountRegistry.id(for: accountKey) }
+}
+
 enum SavedAccountAuthFilePolicy {
     // Workspace IDs can be shared by different users. The registry key identifies
     // the user's exact file and must also be retained for token refresh writes.
@@ -2145,12 +2362,13 @@ extension PoolHistorySample {
         self.init(ts: ts, n: n, poolTotal: poolTotal, accounts: accounts, resetsAt: nil)
     }
 
-    static func makeLive(snapshots: [String: DirectUsageSnapshot], now: Date) -> PoolHistorySample? {
+    static func makeLive(snapshots: [String: DirectUsageSnapshot], accounts source: [CodexAccount] = [], now: Date) -> PoolHistorySample? {
         guard !snapshots.isEmpty else { return nil }
-        let accounts = snapshots.keys.sorted().compactMap { email -> PoolAccountSample? in
-            guard let snapshot = snapshots[email] else { return nil }
+        let historyKeys = Dictionary(uniqueKeysWithValues: source.map { ($0.id, $0.historyKey) })
+        let accounts = snapshots.keys.sorted().compactMap { id -> PoolAccountSample? in
+            guard let snapshot = snapshots[id] else { return nil }
             return PoolAccountSample(
-                key: email,
+                key: historyKeys[id] ?? id,
                 remaining: Double(snapshot.weekly.remainingPercent),
                 resetsAt: snapshot.weekly.resetAt
             )
@@ -2173,17 +2391,17 @@ extension PoolHistorySample {
         calendar: Calendar = .current
     ) -> PoolHistorySample? {
         let currentAccounts = accounts.compactMap { account -> PoolAccountSample? in
-            let remaining = snapshots[account.email]
+            let remaining = snapshots[account.id]
                 .map { Double($0.weekly.remainingPercent) }
                 ?? account.weeklyUsedPercent.map(Double.init)
             guard let remaining else { return nil }
-            let reset = snapshots[account.email]?.weekly.resetAt
+            let reset = snapshots[account.id]?.weekly.resetAt
                 ?? WeeklyResetFormatter.upcomingResetDate(
                     from: account.weeklyUsage,
                     now: now,
                     calendar: calendar
                 )
-            return PoolAccountSample(key: account.email, remaining: remaining, resetsAt: reset)
+            return PoolAccountSample(key: account.historyKey, remaining: remaining, resetsAt: reset)
         }
         guard !currentAccounts.isEmpty else { return nil }
 

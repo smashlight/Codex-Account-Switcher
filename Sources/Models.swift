@@ -1,17 +1,23 @@
 import AppKit
 import Foundation
 
-struct CodexAccount: Equatable {
+struct CodexAccount: Equatable, Identifiable {
     let selector: String
     let email: String
     let plan: String
-    let fiveHourUsage: String
-    let weeklyUsage: String
-    let fiveHourUsedPercent: Int?
-    let weeklyUsedPercent: Int?
+    var fiveHourUsage: String
+    var weeklyUsage: String
+    var fiveHourUsedPercent: Int?
+    var weeklyUsedPercent: Int?
     let lastActivity: String
     let isActive: Bool
     var hasFiveHourWindow: Bool = true
+    var registryID: String? = nil
+    var workspaceName: String? = nil
+
+    var id: String { registryID ?? email }
+    var historyKey: String { workspaceName == nil ? email : id }
+    var displayName: String { workspaceName.map { "\($0) · \(email)" } ?? email }
 
     var toolbarRemainingPercent: Int? {
         hasFiveHourWindow ? fiveHourUsedPercent : weeklyUsedPercent
